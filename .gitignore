@@ -168,7 +168,6 @@ scripts/plot/
 config.yaml
 deprecated/
 *.arrow
-test_*.py
 
 .idea
 .DS_Store
