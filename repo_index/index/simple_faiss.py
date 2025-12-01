@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+import tempfile
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Set, cast
 
@@ -225,7 +226,6 @@ class SimpleFaissVectorStore(BasePydanticVectorStore):
         fs = fs or self._fs
 
         # I don't think FAISS supports fsspec, it requires a path in the SWIG interface
-        # TODO: write to a temporary file and then copy to the final destination
         if fs and not isinstance(fs, LocalFileSystem):
             raise NotImplementedError('FAISS only supports local storage for now.')
         import faiss
@@ -245,7 +245,16 @@ class SimpleFaissVectorStore(BasePydanticVectorStore):
                 if self._data.metadata_dict is not None:
                     self._data.metadata_dict.pop(text_id, None)
 
-        faiss.write_index(self._faiss_index, f'{persist_dir}/vector_index.faiss')
+        # Write to a temporary file first, then move to final destination for atomic operation
+        temp_fd, temp_path = tempfile.mkstemp(dir=persist_dir, suffix='.faiss')
+        os.close(temp_fd)
+        try:
+            faiss.write_index(self._faiss_index, temp_path)
+            os.replace(temp_path, f'{persist_dir}/vector_index.faiss')
+        except Exception:
+            if os.path.exists(temp_path):
+                os.remove(temp_path)
+            raise
 
         for vector_id in self._vector_ids_to_delete:
             _current_text_id = self._data.vector_id_to_text_id.pop(vector_id, None)
